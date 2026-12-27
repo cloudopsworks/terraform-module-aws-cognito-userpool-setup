@@ -96,7 +96,8 @@ non-empty. The effective FQDN is `<domain_alias>.<domain_zone>`; for example,
 |-------------------|----------|
 | `domain_certificate = true` and `domain_certificate_arn` set | Uses the supplied ACM certificate ARN |
 | `domain_certificate = true` and `domain_certificate_arn` empty | Uses the bundled `terraform-module-aws-acm-certificate` helper output |
-| `domain_certificate = false` | Sends no certificate ARN to the Cognito domain resource |
+| `domain_certificate = false` | Creates no certificate and sends no certificate ARN to the Cognito domain resource |
+| `domain_alias` or `domain_zone` empty | Creates neither a domain nor a certificate |
 
 Cognito custom domains require certificates in the AWS region expected by Cognito for
 the selected endpoint type. Plan certificate ownership and cross-account provider

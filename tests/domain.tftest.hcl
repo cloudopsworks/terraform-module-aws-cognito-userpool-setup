@@ -33,6 +33,10 @@ variables {
 run "no_domain_by_default" {
   command = plan
 
+  variables {
+    domain_certificate_arn = ""
+  }
+
   assert {
     condition     = length(aws_cognito_user_pool_domain.this) == 0
     error_message = "No domain must be created without an alias and zone."
@@ -42,18 +46,29 @@ run "no_domain_by_default" {
     condition     = length(output.cognito_custom_domain) == 0
     error_message = "The custom domain output must be empty."
   }
+
+  assert {
+    condition     = module.certificates.acm_certificate_arn == ""
+    error_message = "No certificate must be created."
+  }
 }
 
 run "alias_without_zone_creates_no_domain" {
   command = plan
 
   variables {
-    domain_alias = "login"
+    domain_alias           = "login"
+    domain_certificate_arn = ""
   }
 
   assert {
     condition     = length(aws_cognito_user_pool_domain.this) == 0
     error_message = "Both domain_alias and domain_zone are needed to create a domain."
+  }
+
+  assert {
+    condition     = module.certificates.acm_certificate_arn == ""
+    error_message = "No certificate must be created."
   }
 }
 
@@ -74,20 +89,31 @@ run "existing_certificate" {
     condition     = aws_cognito_user_pool_domain.this[0].certificate_arn == var.domain_certificate_arn
     error_message = "The supplied certificate must be attached."
   }
+
+  assert {
+    condition     = module.certificates.acm_certificate_arn == ""
+    error_message = "No certificate must be created."
+  }
 }
 
 run "domain_without_certificate" {
   command = plan
 
   variables {
-    domain_alias       = "login"
-    domain_zone        = "auth.example.com"
-    domain_certificate = false
+    domain_alias           = "login"
+    domain_zone            = "auth.example.com"
+    domain_certificate     = false
+    domain_certificate_arn = ""
   }
 
   assert {
     condition     = aws_cognito_user_pool_domain.this[0].certificate_arn == null
     error_message = "domain_certificate = false must not attach a certificate."
+  }
+
+  assert {
+    condition     = module.certificates.acm_certificate_arn == ""
+    error_message = "No certificate must be created."
   }
 }
 
@@ -104,6 +130,11 @@ run "managed_certificate" {
     condition     = length(aws_cognito_user_pool_domain.this) == 1
     error_message = "The domain must be planned with the certificate helper module."
   }
+
+  assert {
+    condition     = module.certificates.acm_certificate_domain_name == "login.auth.example.com"
+    error_message = "A certificate must be created for the custom domain."
+  }
 }
 
 run "managed_certificate_cross_account" {
@@ -119,5 +150,10 @@ run "managed_certificate_cross_account" {
   assert {
     condition     = length(aws_cognito_user_pool_domain.this) == 1
     error_message = "The domain must be planned with cross-account validation."
+  }
+
+  assert {
+    condition     = module.certificates.acm_certificate_domain_name == "login.auth.example.com"
+    error_message = "A certificate must be created for the custom domain."
   }
 }
