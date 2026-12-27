@@ -70,9 +70,9 @@ cross_account:
   sts_role_arn: "arn:aws:iam::111122223333:role/TerragruntDnsValidationRole"
 ```
 
-The scaffold derives `cross_account_acm` from `cross_account.enabled` and generates a
-`provider.l.tf` file with the configured AWS provider alias. If `cross_account.enabled` is
-false, Terragrunt disables and removes that generated provider file.
+The scaffold derives `cross_account_acm` from `cross_account.enabled` and always generates a
+`provider.l.tf` file with the configured AWS provider alias, because the module requires the
+`aws.cross_account` provider even when `cross_account.enabled` is false.
 
 If `region` or `sts_role_arn` are omitted, the template falls back to values from
 `global-inputs.yaml` when present. Production deployments should set them explicitly when

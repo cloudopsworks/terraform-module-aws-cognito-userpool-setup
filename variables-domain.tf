@@ -52,10 +52,10 @@ variable "domain_certificate_arn" {
 }
 
 ## Cross-account provider for certificate validation records.
-# When enabled, terragrunt.hcl generates the aliased AWS provider and sets cross_account_acm.
+# The aliased AWS provider is always generated, because the module requires it. Enabling this sets cross_account_acm.
 #
 # cross_account:                    # (Optional) Cross-account settings, read by terragrunt.hcl only. Default: {}.
-#   enabled: false                  # (Optional) Generate and use the cross-account provider: true | false. Default: false.
+#   enabled: false                  # (Optional) Manage validation records through the cross-account provider: true | false. Default: false.
 #   alias: "cross_account"          # (Optional) Provider alias, the module expects "cross_account". Default: "cross_account".
 #   region: "us-east-1"             # (Optional) Provider region. Default: default.region of global-inputs.yaml, then "us-east-1".
 #   sts_role_arn: "arn:aws:iam::111122223333:role/TerragruntCrossAccountRole" # (Optional) Role to assume. Default: default.sts_role_arn of global-inputs.yaml, then "".
