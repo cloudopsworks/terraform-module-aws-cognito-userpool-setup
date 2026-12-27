@@ -7,11 +7,14 @@
 #     Distributed Under Apache v2.0 License
 #
 
-# waf:                       # (Optional) Existing WAFv2 web ACL to associate with the user pool. Set exactly one of name or id. Default: null (no association)
-#   name: "my-web-acl"       # (Optional) Web ACL name, looked up with REGIONAL scope in the user pool region. Default: ""
-#   id: "arn:aws:wafv2:us-east-1:123456789012:regional/webacl/my-web-acl/11111111-2222-3333-4444-555555555555" # (Optional) Web ACL identifier in ARN format; a bare UUID is not accepted because AWS cannot resolve it. Default: ""
+## Existing WAFv2 web ACL associated with the user pool.
+# Set exactly one of name or id. The web ACL must have REGIONAL scope.
+#
+# waf:                              # (Optional) Web ACL association. Default: null (no association).
+#   name: "my-web-acl"              # (Optional) Web ACL name, looked up in the user pool region. Default: "".
+#   id: "arn:aws:wafv2:us-east-1:123456789012:regional/webacl/my-web-acl/11111111-2222-3333-4444-555555555555" # (Optional) Web ACL ARN, a bare UUID is rejected. Default: "".
 variable "waf" {
-  description = "(Optional) Existing regional WAFv2 web ACL to associate with the user pool, selected by name or by id (ARN format). Defaults to null, no association."
+  description = "(Optional) Existing REGIONAL WAFv2 web ACL to associate with the user pool, selected by name or by id (ARN). Default: null (no association)."
   type = object({
     name = optional(string, "")
     id   = optional(string, "")
