@@ -7,15 +7,16 @@
 #     Distributed Under Apache v2.0 License
 #
 
-# Establish this is a HUB or spoke configuration
+# is_hub: false # (Optional) Is this a hub or spoke configuration? Default: false
 variable "is_hub" {
-  description = "Whether this deployment represents a hub environment instead of a spoke environment."
+  description = "Is this a hub or spoke configuration?"
   type        = bool
   default     = false
 }
 
+# spoke_def: "001" # (Optional) Spoke ID Number, must be a 3 digit number. Default: "001"
 variable "spoke_def" {
-  description = "Three-digit spoke identifier used by the Cloud Ops Works naming and tagging convention."
+  description = "Spoke ID Number, must be a 3 digit number"
   type        = string
   default     = "001"
   validation {
@@ -24,8 +25,13 @@ variable "spoke_def" {
   }
 }
 
+# org: # (Required) Organization details
+#   organization_name: "example" # (Required) The name of the organization
+#   organization_unit: "devops"  # (Required) The unit within the organization
+#   environment_type: "production" # (Required) The type of environment (e.g. production, staging)
+#   environment_name: "prod"      # (Required) The name of the environment
 variable "org" {
-  description = "Organization and environment metadata loaded from Cloud Ops Works env-inputs.yaml."
+  description = "Organization details"
   type = object({
     organization_name = string
     organization_unit = string
@@ -34,8 +40,10 @@ variable "org" {
   })
 }
 
+# extra_tags: # (Optional) Extra tags to add to the resources. Default: {}
+#   Tag1: "Value1"
 variable "extra_tags" {
-  description = "Additional tags merged into all taggable resources."
+  description = "Extra tags to add to the resources"
   type        = map(string)
   default     = {}
 }
