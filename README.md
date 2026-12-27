@@ -285,10 +285,10 @@ alerts:                             # (Optional) Alert settings passed to the AC
   sns_topic_arn: ""                 # (Optional) SNS topic ARN that receives the alerts. Default: "".
 
 ## Cross-account provider for certificate validation records.
-# When enabled, terragrunt.hcl generates the aliased AWS provider and sets cross_account_acm.
+# The aliased AWS provider is always generated, because the module requires it. Enabling this sets cross_account_acm.
 #
 # cross_account:                    # (Optional) Cross-account settings, read by terragrunt.hcl only. Default: {}.
-  # enabled: false                  # (Optional) Generate and use the cross-account provider: true | false. Default: false.
+  # enabled: false                  # (Optional) Manage validation records through the cross-account provider: true | false. Default: false.
   # alias: "cross_account"          # (Optional) Provider alias, the module expects "cross_account". Default: "cross_account".
   # region: "us-east-1"             # (Optional) Provider region. Default: default.region of global-inputs.yaml, then "us-east-1".
   # sts_role_arn: "arn:aws:iam::111122223333:role/TerragruntCrossAccountRole" # (Optional) Role to assume. Default: default.sts_role_arn of global-inputs.yaml, then "".
@@ -336,10 +336,9 @@ locals {
   )
 }
 
-# Generate cross-account AWS provider block when the module validates Route53 records in another account.
+# Generate the aliased AWS provider block. The module always requires it, also when cross-account is disabled.
 generate "provider_l" {
   path        = "provider.l.tf"
-  disable     = !local.cross_account
   if_exists   = "overwrite_terragrunt"
   if_disabled = "remove_terragrunt"
   contents    = <<EOF_PROVIDER
@@ -714,9 +713,9 @@ cross_account:
   sts_role_arn: "arn:aws:iam::111122223333:role/TerragruntDnsValidationRole"
 ```
 
-The scaffold derives `cross_account_acm` from `cross_account.enabled` and generates a
-`provider.l.tf` file with the configured AWS provider alias. If `cross_account.enabled` is
-false, Terragrunt disables and removes that generated provider file.
+The scaffold derives `cross_account_acm` from `cross_account.enabled` and always generates a
+`provider.l.tf` file with the configured AWS provider alias, because the module requires the
+`aws.cross_account` provider even when `cross_account.enabled` is false.
 
 If `region` or `sts_role_arn` are omitted, the template falls back to values from
 `global-inputs.yaml` when present. Production deployments should set them explicitly when

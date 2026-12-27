@@ -34,10 +34,9 @@ dependency "acm" {
   }
 }
 {{ end }}
-# Generate cross-account AWS provider block when the module validates Route53 records in another account.
+# Generate the aliased AWS provider block. The module always requires it, also when cross-account is disabled.
 generate "provider_l" {
   path        = "provider.l.tf"
-  disable     = !local.cross_account
   if_exists   = "overwrite_terragrunt"
   if_disabled = "remove_terragrunt"
   contents    = <<EOF_PROVIDER
