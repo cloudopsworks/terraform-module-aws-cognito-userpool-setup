@@ -7,8 +7,13 @@
 #     Distributed Under Apache v2.0 License
 #
 
+locals {
+  # A certificate is only managed here when a custom domain needs one and no ARN is supplied.
+  create_certificate = var.domain_certificate && var.domain_certificate_arn == "" && var.domain_alias != "" && var.domain_zone != ""
+}
+
 module "certificates" {
-  source = "git::https://github.com/cloudopsworks/terraform-module-aws-acm-certificate.git?ref=v1.3.6"
+  source = "git::https://github.com/cloudopsworks/terraform-module-aws-acm-certificate.git?ref=v1.4.0"
   providers = {
     aws               = aws
     aws.cross_account = aws.cross_account
@@ -17,7 +22,7 @@ module "certificates" {
   spoke_def         = var.spoke_def
   org               = var.org
   extra_tags        = var.extra_tags
-  create            = (var.domain_certificate_arn == "")
+  create            = local.create_certificate
   domain_zone       = var.domain_zone
   domain_alias      = var.domain_alias
   domain_alternates = []

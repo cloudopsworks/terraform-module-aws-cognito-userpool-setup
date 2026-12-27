@@ -47,6 +47,8 @@ introduction: |-
      SES-backed email configuration, and Cognito custom user attributes.
   6. **OAuth resource servers** for API authorization scopes that should be attached to
      the same user pool.
+  7. **WAF protection** by associating an existing regional WAFv2 web ACL, selected by
+     name or by id (ARN format).
 
   ### Naming behavior
 
@@ -71,11 +73,25 @@ introduction: |-
   |-------------------|----------|
   | `domain_certificate = true` and `domain_certificate_arn` set | Uses the supplied ACM certificate ARN |
   | `domain_certificate = true` and `domain_certificate_arn` empty | Uses the bundled `terraform-module-aws-acm-certificate` helper output |
-  | `domain_certificate = false` | Sends no certificate ARN to the Cognito domain resource |
+  | `domain_certificate = false` | Creates no certificate and sends no certificate ARN to the Cognito domain resource |
+  | `domain_alias` or `domain_zone` empty | Creates neither a domain nor a certificate |
 
-  Cognito custom domains require certificates in the AWS region expected by Cognito for
-  the selected endpoint type. Plan certificate ownership and cross-account provider
+  Cognito custom domains require an ACM certificate in `us-east-1`, whatever the region of the
+  user pool. Plan certificate ownership and cross-account provider
   aliases before applying production domains.
+
+  ### WAF behavior
+
+  The module associates an existing web ACL; it does not create one. Set exactly one key:
+
+  | WAF input | Behavior |
+  |-----------|----------|
+  | `waf` omitted | No web ACL is associated |
+  | `waf.name` set | Looks up the `REGIONAL` web ACL with that name in the user pool region |
+  | `waf.id` set | Uses the supplied web ACL ARN directly, without a lookup |
+
+  `waf.id` must be the web ACL ARN. A bare UUID is rejected because AWS cannot resolve a
+  web ACL from its UUID alone. `CLOUDFRONT` scoped web ACLs cannot protect a user pool.
 
   ### Safety notes
 
@@ -99,128 +115,168 @@ usage: |-
   # 2. Scaffold this module (do NOT use --working-dir)
   terragrunt scaffold github.com/cloudopsworks/terraform-module-aws-cognito-userpool-setup
 
-  # 3. Review and edit the generated inputs.yaml
+  # 3. Edit inputs.yaml with deployment-specific values
+  #    (all keys and comments are pre-populated from .boilerplate/inputs.yaml)
   vi inputs.yaml
 
-  # 4. Validate before applying
-  terragrunt init
+  # 4. Review the plan, then apply
   terragrunt plan
+  terragrunt apply
   ```
 
   The scaffold command renders `inputs.yaml`, `terragrunt.hcl`, `local-tags.json`, and
   optional provider/dependency blocks from the module's `.boilerplate/` directory. Pin the
-  generated Terraform source to a release tag such as `?ref=v1.2.2` before promoting to
+  generated Terraform source to a release tag such as `?ref=v1.3.0` before promoting to
   shared or production environments.
+
+  ### Scaffold-time settings
+
+  These values are answered at the scaffold prompt or passed with `--var`. They select what is
+  rendered into `terragrunt.hcl`, so setting them in `inputs.yaml` has no effect.
+
+  | Setting | Default | Effect |
+  |---------|---------|--------|
+  | `is_hub` | `false` | Renders the `is_hub` input for a hub deployment. |
 
   ## Example generated `inputs.yaml`
 
+  To enable a commented key, remove `# ` from the start of its line. Lines that start with
+  `## `, and the lines that follow them up to a lone `#`, are documentation.
+
   ```yaml
-  # Module configuration
-  # AWS Cognito User Pool setup deployment inputs for Terragrunt boilerplate consumers.
-  # org, is_hub, spoke_def, and extra_tags are inherited by the generated terragrunt.hcl.
+  ## AWS Cognito User Pool deployment inputs, loaded by terragrunt.hcl as local.local_vars.
+  # Inherited values (org, is_hub, spoke_def and extra_tags) come from the Terragrunt hierarchy.
+  #
 
-  #name: ""                         # (Optional) Explicit Cognito user pool name. Leave empty to use name_prefix plus the generated system name. Default: ""
-  name_prefix: "user-pool"           # (Optional) Prefix for the generated Cognito user pool name. Default: "user-pool"
+  # name: ""                          # (Optional) Fixed Cognito user pool name. Empty uses "<name_prefix>-<system_name>". Default: "".
+  name_prefix: "user-pool"            # (Optional) Prefix of the generated user pool name, used when name is empty. Default: "user-pool".
 
-  # Preferred grouped domain layout consumed by .boilerplate/terragrunt.hcl.
-  domain:
-    zone: "auth.example.com"         # (Optional) Base DNS zone for the Cognito custom domain. Example: "auth.example.com". Default: ""
-    alias: "login"                   # (Optional) Host label for the Cognito custom domain. Example: "login" -> "login.auth.example.com". Default: ""
-    certificate: true                 # (Optional) Enable ACM certificate usage for the custom domain. Default: true
-    certificate_arn: ""              # (Optional) Existing ACM certificate ARN. Leave empty to use the module ACM helper or dependency injection. Default: ""
+  ## Custom domain, grouped layout (preferred).
+  # The domain "<alias>.<zone>" is created only when both alias and zone are set.
+  #
+  domain:                             # (Optional) Custom domain settings. Default: {}.
+    alias: "login"                    # (Optional) Host label, for example "login" gives "login.auth.example.com". Default: "".
+    zone: "auth.example.com"          # (Optional) Base DNS zone, for example "auth.example.com". Default: "".
+    certificate: true                 # (Optional) Attach an ACM certificate to the domain: true | false. Default: true.
+    certificate_arn: ""               # (Optional) Existing ACM certificate ARN, must be in us-east-1. Empty creates one with the ACM helper module. Default: "".
+  #
+  ## Flat layout, kept for backward compatibility.
+  # Each flat key is read only when the matching key under domain is absent.
+  #
+  # domain_alias: "login"             # (Optional) Same as domain.alias. Default: "".
+  # domain_zone: "auth.example.com"   # (Optional) Same as domain.zone. Default: "".
+  # domain_certificate: true          # (Optional) Same as domain.certificate: true | false. Default: true.
+  # domain_certificate_arn: ""        # (Optional) Same as domain.certificate_arn. Default: "".
 
-  # Backward-compatible flat keys remain supported by terragrunt.hcl when domain.* is omitted.
-  #domain_zone: "auth.example.com"    # (Optional) Legacy flat base DNS zone. Default: ""
-  #domain_alias: "login"              # (Optional) Legacy flat host label. Default: ""
-  #domain_certificate: true            # (Optional) Legacy flat ACM certificate toggle. Default: true
-  #domain_certificate_arn: ""         # (Optional) Legacy flat ACM certificate ARN. Default: ""
+  deletion_protection: true           # (Optional) Cognito deletion protection: true (ACTIVE) | false (INACTIVE). Default: true.
 
-  # User pool behavior.
-  deletion_protection: true           # (Optional) Enable Cognito deletion protection. Default: true
-  username_attributes:                # (Optional) Attributes allowed as sign-in aliases. Valid values include email, phone_number, preferred_username. Default: ["email"]
+  username_attributes:                # (Optional) Attributes accepted as sign-in name: email | phone_number. Cannot change after creation. Default: ["email"].
     - email
-  #password_policy:                   # (Optional) Password policy. Default: null/provider default
-  #  minimum_length: 12               # (Required when password_policy is set) Minimum length accepted by Cognito.
-  #  require_lowercase: true          # (Required when password_policy is set) Require at least one lowercase character.
-  #  require_numbers: true            # (Required when password_policy is set) Require at least one number.
-  #  require_symbols: true            # (Required when password_policy is set) Require at least one symbol.
-  #  require_uppercase: true          # (Required when password_policy is set) Require at least one uppercase character.
-  #  temporary_password_validity_days: 7 # (Required when password_policy is set) Temporary password validity in days.
-  #recovery_mechanisms:               # (Optional) Account recovery priorities. Valid names include verified_email and verified_phone_number. Default: []
-  #  - name: "verified_email"         # (Required per mechanism) Recovery channel name.
-  #    priority: 1                    # (Required per mechanism) Unique priority where 1 is highest.
-  #only_admin_create_user: true       # (Optional) Restrict user creation to administrators. Default: true
 
-  # MFA and messaging.
-  enable_mfa: false                   # (Optional) Require MFA for the user pool. Default: false
-  enable_mfa_soft_token: false        # (Optional) Enable software-token MFA when MFA is enabled. Default: false
-  #sms_configuration:                 # (Optional) Required by AWS when SMS MFA/messages are enabled. Default: null
-  #  external_id: "cognito-sms"       # (Required when sms_configuration is set) External ID used by Cognito when assuming the SMS role.
-  #  sns_caller_arn: "arn:aws:iam::123456789012:role/cognito-sms-role" # (Required when sms_configuration is set) IAM role ARN Cognito uses to publish SMS.
-  #  sns_region: "us-east-1"          # (Optional) SNS region. Default: provider region
-  #sms_authentication_message: "Your authentication code is {####}" # (Optional) SMS MFA message. Use {####} as the code placeholder. Default shown
-  #sms_verification_message: null     # (Optional) SMS verification message. Conflicts with verification_message_template in some AWS modes. Default: null
-  #invite_message_template:           # (Optional) Admin-created user invite template. Default: module default
-  #  email_message: "Your username is {username} and temporary password is {####}." # (Optional) Email body. Supports {username} and {####} placeholders.
-  #  email_subject: "Your temporary password" # (Optional) Email subject.
-  #  sms_message: "Your username is {username} and temporary password is {####}." # (Optional) SMS body. Supports {username} and {####} placeholders.
-  #verification_message_template:     # (Optional) User verification template. Default: null/provider default
-  #  confirm_with_link: false         # (Optional) false = CONFIRM_WITH_CODE, true = CONFIRM_WITH_LINK. Default: false
-  #  email_message: "Your verification code is {####}" # (Optional) Code-based email body. Default shown
-  #  email_message_by_link: "Please Click {##Click Here##} to verify your email address." # (Optional) Link-based email body. Default shown
-  #  email_subject: "Your verification code" # (Optional) Code-based email subject. Default shown
-  #  email_subject_by_link: "Your verification link" # (Optional) Link-based email subject. Default shown
-  #  sms_message: "Your verification code is {####}" # (Optional) SMS verification body. Default shown
+  # password_policy:                  # (Optional) Password policy. All keys are required when set. Default: null (provider defaults).
+    # minimum_length: 12              # (Required) Minimum password length, 6 to 99.
+    # require_lowercase: true         # (Required) Require a lowercase letter: true | false.
+    # require_numbers: true           # (Required) Require a number: true | false.
+    # require_symbols: true           # (Required) Require a symbol: true | false.
+    # require_uppercase: true         # (Required) Require an uppercase letter: true | false.
+    # temporary_password_validity_days: 7 # (Required) Days a temporary password stays valid.
 
-  # Optional Cognito schema, email, device, and resource server settings.
-  #schema:                            # (Optional) Custom user attributes. Attribute names cannot be changed after creation. Default: []
-  #  - name: "tenant_id"              # (Required per schema attribute) Custom attribute name.
-  #    attribute_data_type: "String"  # (Required per schema attribute) Valid values include String, Number, Boolean, DateTime.
-  #    mutable: true                  # (Optional) Whether users/admins can update the attribute. Default: true
-  #    required: false                # (Optional) Whether the attribute is required at sign-up. Default: false
-  #    developer_only_attribute: false # (Optional) Restrict updates to admins/developers. Default: false
-  #    string_attribute_constraints:  # (Optional) String length constraints.
-  #      min_length: "1"              # (Optional) Minimum string length.
-  #      max_length: "64"             # (Optional) Maximum string length.
-  #email_configuration:               # (Optional) Email sending configuration. Default: null/provider default
-  #  default_method: true             # (Optional) true = COGNITO_DEFAULT, false = DEVELOPER. Default: true
-  #  from: null                       # (Optional) From address for DEVELOPER mode. Default: null
-  #  reply_to_address: null           # (Optional) Reply-to address. Default: null
-  #  ses_configuration_set: null       # (Optional) SES configuration set name. Default: null
-  #  ses_source_arn: null              # (Optional) Verified SES identity ARN for DEVELOPER mode. Default: null
-  #device_configuration:              # (Optional) Remembered-device configuration. Default: null
-  #  challenge_required: false        # (Optional) Require a challenge for new devices. Default: false
-  #  remember_on_prompt: false        # (Optional) Remember devices only when the user opts in. Default: false
-  resource_servers: []                # (Optional) Cognito resource servers. Default: []
-  #  - identifier: "https://api.example.com" # (Required per resource server) Globally unique resource server identifier.
-  #    name: "example-api"            # (Required per resource server) Cognito resource server name.
-  #    scopes:                        # (Required per resource server) OAuth scopes exposed by this API.
-  #      - name: "read"               # (Required per scope) Scope name used in access tokens.
-  #        description: "Read access" # (Required per scope) Human-readable scope description.
+  # recovery_mechanisms:              # (Optional) Account recovery options. Default: [].
+    # - name: "verified_email"        # (Required) Recovery option: verified_email | verified_phone_number | admin_only.
+      # priority: 1                   # (Required) Order of preference, 1 is the highest.
 
-  # ACM helper alert metadata forwarded to terraform-module-aws-acm-certificate.
-  alerts:
-    enabled: false                    # (Optional) Enable ACM certificate alerting metadata. Default: false
-    priority: 3                       # (Optional) Alert priority used by downstream alert tooling. Default: 3
-    sns_topic_arn: ""                 # (Optional) SNS topic ARN for certificate alerts. Default: ""
+  # only_admin_create_user: true      # (Optional) Only administrators can create users: true | false. Default: true.
 
-  # Special case: scaffold an external ACM Terragrunt dependency and source domain_certificate_arn from it.
-  #acm_enabled: false                 # (Optional scaffold-time setting) Render dependency "acm" and inject dependency.acm.outputs.acm_certificate_arn. Default: false
-  #acm_path: "../acm"                 # (Optional scaffold-time setting) Relative Terragrunt path to the ACM module. Default: "../acm"
+  enable_mfa: false                   # (Optional) Require MFA for every user: true (ON) | false (OFF). Default: false.
+  enable_mfa_soft_token: false        # (Optional) Allow software-token MFA, ignored when enable_mfa is false: true | false. Default: false.
 
-  # Special case: cross-account provider settings used when cross-account ACM/Route53 handling is enabled.
-  #cross_account_acm: false           # (Optional) Backward-compatible flag. terragrunt.hcl also derives this from cross_account.enabled. Default: false
-  #cross_account:
-  #  enabled: false                   # (Optional) Generate and use cross-account provider settings. Default: false
-  #  alias: "cross_account"           # (Optional) AWS provider alias emitted into provider.l.tf. Default: "cross_account"
-  #  region: "us-east-1"              # (Optional) Region for the generated cross-account provider. Defaults to global-inputs.yaml default.region.
-  #  sts_role_arn: "arn:aws:iam::111122223333:role/TerragruntCrossAccountRole" # (Optional) Role assumed for cross-account Route53/ACM operations.
+  # sms_configuration:                # (Optional) SMS delivery settings, needed for SMS MFA or SMS verification. Default: null.
+    # external_id: "cognito-sms"      # (Required) External ID used when Cognito assumes the SMS role.
+    # sns_caller_arn: "arn:aws:iam::123456789012:role/cognito-sms-role" # (Required) IAM role ARN Cognito uses to publish SMS messages.
+    # sns_region: "us-east-1"         # (Optional) SNS region. Default: null (user pool region).
+  # sms_authentication_message: "Your authentication code is {####}" # (Optional) SMS MFA message, must contain {####}. Default: "Your authentication code is {####}".
+  # sms_verification_message: null    # (Optional) SMS verification message, must contain {####}. Conflicts with verification_message_template.sms_message. Default: null.
+
+  # invite_message_template:          # (Optional) Invitation sent to users created by an administrator. Default: the values below.
+    # email_message: "Your username is {username} and temporary password is {####}." # (Optional) Email body, must contain {username} and {####}. Default: as shown.
+    # email_subject: "Your temporary password" # (Optional) Email subject. Default: as shown.
+    # sms_message: "Your username is {username} and temporary password is {####}." # (Optional) SMS body, must contain {username} and {####}. Default: as shown.
+
+  # verification_message_template:    # (Optional) Verification messages. Default: null (provider defaults).
+    # confirm_with_link: false        # (Optional) Verify email by link: true (CONFIRM_WITH_LINK) | false (CONFIRM_WITH_CODE). Default: false.
+    # email_message: "Your verification code is {####}" # (Optional) Email body for codes, must contain {####}. Default: as shown.
+    # email_message_by_link: "Please Click {##Click Here##} to verify your email address." # (Optional) Email body for links, must contain {##text##}. Default: as shown.
+    # email_subject: "Your verification code" # (Optional) Email subject for codes. Default: as shown.
+    # email_subject_by_link: "Your verification link" # (Optional) Email subject for links. Default: as shown.
+    # sms_message: "Your verification code is {####}" # (Optional) SMS body, must contain {####}. Default: as shown.
+
+  # schema:                           # (Optional) Custom user attributes. Existing attributes cannot be changed or removed. Default: [].
+    # - name: "tenant_id"             # (Required) Attribute name.
+      # attribute_data_type: "String" # (Required) Data type: String | Number | Boolean | DateTime.
+      # developer_only_attribute: false # (Optional) Only administrators can change the attribute: true | false. Default: false.
+      # mutable: true                 # (Optional) The value can change after it is set: true | false. Default: true.
+      # required: false               # (Optional) Required at sign-up, standard attributes only: true | false. Default: false.
+      # string_attribute_constraints: # (Optional) Limits for String attributes. Default: null.
+        # min_length: "1"             # (Optional) Minimum length. Default: null.
+        # max_length: "64"            # (Optional) Maximum length. Default: null.
+    # - name: "seat_count"            # (Required) Attribute name.
+      # attribute_data_type: "Number" # (Required) Data type: String | Number | Boolean | DateTime.
+      # number_attribute_constraints: # (Optional) Limits for Number attributes. Default: null.
+        # min_value: "1"              # (Optional) Minimum value. Default: null.
+        # max_value: "500"            # (Optional) Maximum value. Default: null.
+
+  # email_configuration:              # (Optional) Email delivery settings. Default: null (provider defaults).
+    # default_method: true            # (Optional) Sender: true (COGNITO_DEFAULT) | false (DEVELOPER, uses SES). Default: true.
+    # from: null                      # (Optional) From address, for DEVELOPER only. Default: null.
+    # reply_to_address: null          # (Optional) Reply-to address. Default: null.
+    # ses_configuration_set: null     # (Optional) SES configuration set name. Default: null.
+    # ses_source_arn: null            # (Optional) Verified SES identity ARN, needed for DEVELOPER. Default: null.
+
+  # device_configuration:             # (Optional) Remembered-device behavior. Default: null.
+    # challenge_required: false       # (Optional) Challenge users on new devices: true | false. Default: false.
+    # remember_on_prompt: false       # (Optional) Remember a device only when the user agrees: true | false. Default: false.
+
+  # resource_servers:                 # (Optional) OAuth resource servers. Default: [].
+    # - name: "example-api"           # (Required) Resource server name, unique in this list.
+      # identifier: "https://api.example.com" # (Required) Resource server identifier, unique in the user pool.
+      # scopes:                       # (Required) OAuth scopes of this API, [] for none.
+        # - name: "read"              # (Required) Scope name.
+          # description: "Read access" # (Required) Scope description.
+
+  ## Existing WAFv2 web ACL associated with the user pool.
+  # Set exactly one of name or id. The web ACL must have REGIONAL scope.
+  #
+  # waf:                              # (Optional) Web ACL association. Default: null (no association).
+    # name: "my-web-acl"              # (Optional) Web ACL name, looked up in the user pool region. Default: "".
+    # id: "arn:aws:wafv2:us-east-1:123456789012:regional/webacl/my-web-acl/11111111-2222-3333-4444-555555555555" # (Optional) Web ACL ARN, a bare UUID is rejected. Default: "".
+
+  alerts:                             # (Optional) Alert settings passed to the ACM helper module. Default: {}.
+    enabled: false                    # (Optional) Enable certificate alerts: true | false. Default: false.
+    priority: 3                       # (Optional) Alert priority. Default: 3.
+    sns_topic_arn: ""                 # (Optional) SNS topic ARN that receives the alerts. Default: "".
+
+  ## Cross-account provider for certificate validation records.
+  # When enabled, terragrunt.hcl generates the aliased AWS provider and sets cross_account_acm.
+  #
+  # cross_account:                    # (Optional) Cross-account settings, read by terragrunt.hcl only. Default: {}.
+    # enabled: false                  # (Optional) Generate and use the cross-account provider: true | false. Default: false.
+    # alias: "cross_account"          # (Optional) Provider alias, the module expects "cross_account". Default: "cross_account".
+    # region: "us-east-1"             # (Optional) Provider region. Default: default.region of global-inputs.yaml, then "us-east-1".
+    # sts_role_arn: "arn:aws:iam::111122223333:role/TerragruntCrossAccountRole" # (Optional) Role to assume. Default: default.sts_role_arn of global-inputs.yaml, then "".
+  #
+  ## Flat flag, kept for backward compatibility.
+  # It is read only when cross_account.enabled is absent.
+  #
+  # cross_account_acm: false          # (Optional) Same as cross_account.enabled: true | false. Default: false.
   ```
 
   ## Generated `terragrunt.hcl`
 
-  This is the shape rendered by `.boilerplate/terragrunt.hcl` after scaffolding. The
-  source should be pinned to the release you have approved for the environment.
+  This is the file rendered by `terragrunt scaffold` with the default scaffold-time settings.
+  Pin `source` to the release you have approved for the environment.
+
+  With `acm_enabled=true`, the file also contains a `dependency "acm"` block, and
+  `domain_certificate_arn` is set to `dependency.acm.outputs.acm_certificate_arn`.
 
   ```hcl
   locals {
@@ -236,6 +292,7 @@ usage: |-
     env_tags    = jsondecode(file(find_in_parent_folders("env-tags.json")))
     global_tags = jsondecode(file(find_in_parent_folders("global-tags.json")))
 
+    # Cross Account variables
     cross_account              = try(local.local_vars.cross_account.enabled, local.local_vars.cross_account_acm, false)
     cross_account_alias        = try(local.local_vars.cross_account.alias, "cross_account")
     cross_account_region       = try(local.local_vars.cross_account.region, local.global_vars.default.region, "us-east-1")
@@ -250,14 +307,7 @@ usage: |-
     )
   }
 
-  dependency "acm" {
-    config_path                             = "../acm"
-    mock_outputs_allowed_terraform_commands = ["validate", "destroy"]
-    mock_outputs = {
-      acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/12345678-1234-1234-1234-123456789012"
-    }
-  }
-
+  # Generate cross-account AWS provider block when the module validates Route53 records in another account.
   generate "provider_l" {
     path        = "provider.l.tf"
     disable     = !local.cross_account
@@ -281,46 +331,39 @@ usage: |-
   }
 
   terraform {
-    source = "git::https://github.com/cloudopsworks/terraform-module-aws-cognito-userpool-setup.git?ref=v1.2.2"
+    source = "git::https://github.com/cloudopsworks/terraform-module-aws-cognito-userpool-setup.git?ref=v1.3.0"
   }
 
   inputs = {
-    is_hub                 = false
-    org                    = local.env_vars.org
-    spoke_def              = local.spoke_vars.spoke
-    name                   = try(local.local_vars.name, "")
-    name_prefix            = try(local.local_vars.name_prefix, "user-pool")
-    deletion_protection    = try(local.local_vars.deletion_protection, true)
-    username_attributes    = try(local.local_vars.username_attributes, ["email"])
-    password_policy        = try(local.local_vars.password_policy, null)
-    recovery_mechanisms    = try(local.local_vars.recovery_mechanisms, [])
-    only_admin_create_user = try(local.local_vars.only_admin_create_user, true)
-
-    domain_zone            = try(local.local_vars.domain.zone, local.local_vars.domain_zone, "")
-    domain_alias           = try(local.local_vars.domain.alias, local.local_vars.domain_alias, "")
-    domain_certificate     = try(local.local_vars.domain.certificate, local.local_vars.domain_certificate, true)
-    domain_certificate_arn = dependency.acm.outputs.acm_certificate_arn
-
-    enable_mfa                 = try(local.local_vars.enable_mfa, false)
-    enable_mfa_soft_token      = try(local.local_vars.enable_mfa_soft_token, false)
-    sms_configuration          = try(local.local_vars.sms_configuration, null)
-    sms_authentication_message = try(local.local_vars.sms_authentication_message, "Your authentication code is {####}")
-    sms_verification_message   = try(local.local_vars.sms_verification_message, null)
-    invite_message_template    = try(local.local_vars.invite_message_template, {
-      email_message = "Your username is {username} and temporary password is {####}."
-      email_subject = "Your temporary password"
-      sms_message   = "Your username is {username} and temporary password is {####}."
-    })
+    is_hub                        = false
+    org                           = local.env_vars.org
+    spoke_def                     = local.spoke_vars.spoke
+    domain_alias                  = try(local.local_vars.domain.alias, local.local_vars.domain_alias, "")
+    domain_zone                   = try(local.local_vars.domain.zone, local.local_vars.domain_zone, "")
+    domain_certificate            = try(local.local_vars.domain.certificate, local.local_vars.domain_certificate, true)
+    domain_certificate_arn        = try(local.local_vars.domain.certificate_arn, local.local_vars.domain_certificate_arn, "")
+    alerts                        = try(local.local_vars.alerts, {})
+    name                          = try(local.local_vars.name, "")
+    name_prefix                   = try(local.local_vars.name_prefix, "user-pool")
+    deletion_protection           = try(local.local_vars.deletion_protection, true)
+    password_policy               = try(local.local_vars.password_policy, null)
+    enable_mfa                    = try(local.local_vars.enable_mfa, false)
+    enable_mfa_soft_token         = try(local.local_vars.enable_mfa_soft_token, false)
+    sms_configuration             = try(local.local_vars.sms_configuration, null)
+    username_attributes           = try(local.local_vars.username_attributes, ["email"])
+    sms_authentication_message    = try(local.local_vars.sms_authentication_message, "Your authentication code is {####}")
+    sms_verification_message      = try(local.local_vars.sms_verification_message, null)
+    recovery_mechanisms           = try(local.local_vars.recovery_mechanisms, [])
+    only_admin_create_user        = try(local.local_vars.only_admin_create_user, true)
+    invite_message_template       = try(local.local_vars.invite_message_template, { "email_message" : "Your username is {username} and temporary password is {####}.", "email_subject" : "Your temporary password", "sms_message" : "Your username is {username} and temporary password is {####}." })
     verification_message_template = try(local.local_vars.verification_message_template, null)
-
-    schema              = try(local.local_vars.schema, [])
-    email_configuration = try(local.local_vars.email_configuration, null)
-    device_configuration = try(local.local_vars.device_configuration, null)
-    resource_servers    = try(local.local_vars.resource_servers, [])
-    alerts              = try(local.local_vars.alerts, {})
-
-    cross_account_acm = local.cross_account
-    extra_tags        = local.tags
+    schema                        = try(local.local_vars.schema, [])
+    email_configuration           = try(local.local_vars.email_configuration, null)
+    device_configuration          = try(local.local_vars.device_configuration, null)
+    resource_servers              = try(local.local_vars.resource_servers, [])
+    waf                           = try(local.local_vars.waf, null)
+    cross_account_acm             = local.cross_account
+    extra_tags                    = local.tags
   }
   ```
 
@@ -345,7 +388,7 @@ usage: |-
   | `name` | `string` | no | Fixed Cognito user pool name. Default: `""`. |
   | `name_prefix` | `string` | no | Prefix used when `name` is empty. Default: `"user-pool"`. |
   | `deletion_protection` | `bool` | no | Enables Cognito deletion protection. Default: `true`. |
-  | `username_attributes` | `list(string)` | no | Username alias attributes. Common values: `email`, `phone_number`, `preferred_username`. Default: `["email"]`. |
+  | `username_attributes` | `list(string)` | no | Username alias attributes. Valid values: `email`, `phone_number`. Default: `["email"]`. |
   | `password_policy` | `object` | no | Password requirements. Default: `null` for provider defaults. |
   | `recovery_mechanisms` | `list(object)` | no | Account recovery channels and priorities. Default: `[]`. |
   | `only_admin_create_user` | `bool` | no | Restricts user creation to administrators. Default: `true`. |
@@ -365,8 +408,6 @@ usage: |-
   | `cross_account.region` | `string` | no | Region for the generated cross-account provider. Default: global default or `us-east-1`. |
   | `cross_account.sts_role_arn` | `string` | no | Role ARN assumed for cross-account ACM/Route53 work. |
   | `alerts` | `object` | no | ACM helper alert metadata: `enabled`, `priority`, `sns_topic_arn`. |
-  | `acm_enabled` | `bool` | no | Scaffold-time setting that renders a Terragrunt `dependency "acm"` block. |
-  | `acm_path` | `string` | no | Scaffold-time path for the external ACM dependency. Default: `"../acm"`. |
 
   ### Authentication, messaging, and API inputs
 
@@ -382,12 +423,20 @@ usage: |-
   | `email_configuration` | `object` | no | Cognito default email or SES-backed email settings. Default: `null`. |
   | `resource_servers` | `list(object)` | no | OAuth resource servers and scopes. Default: `[]`. |
 
+  ### WAF inputs
+
+  | Variable | Type | Required | Description |
+  |----------|------|----------|-------------|
+  | `waf` | `object` | no | Existing WAFv2 web ACL association. Set exactly one of the keys below. Default: `null`. |
+  | `waf.name` | `string` | no | Name of a `REGIONAL` web ACL in the user pool region. Default: `""`. |
+  | `waf.id` | `string` | no | ARN of a `REGIONAL` web ACL. Default: `""`. |
+
 examples: |-
   ## Minimal user pool with a custom domain
 
   ```hcl
   terraform {
-    source = "git::https://github.com/cloudopsworks/terraform-module-aws-cognito-userpool-setup.git?ref=v1.2.2"
+    source = "git::https://github.com/cloudopsworks/terraform-module-aws-cognito-userpool-setup.git?ref=v1.3.0"
   }
 
   inputs = {
@@ -473,22 +522,44 @@ examples: |-
   }
   ```
 
-  ## Cross-account certificate validation with external ACM dependency
+  ## User pool protected by an existing WAF web ACL
+
+  Select the web ACL by name:
 
   ```yaml
-  # inputs.yaml rendered by Terragrunt scaffold
+  waf:
+    name: "my-web-acl"
+  ```
+
+  Or select it by id, in ARN format:
+
+  ```yaml
+  waf:
+    id: "arn:aws:wafv2:us-east-1:123456789012:regional/webacl/my-web-acl/11111111-2222-3333-4444-555555555555"
+  ```
+
+  ## Certificate from an external ACM deployment
+
+  ```sh
+  terragrunt scaffold github.com/cloudopsworks/terraform-module-aws-cognito-userpool-setup \
+    --var acm_enabled=true --var acm_path=../acm-certificate
+  ```
+
+  ```yaml
   domain:
     zone: "auth.example.com"
     alias: "login"
-    certificate: true
-    certificate_arn: ""
+  ```
 
-  acm_enabled: true
-  acm_path: "../acm-certificate"
+  ## Managed certificate with cross-account DNS validation
+
+  ```yaml
+  domain:
+    zone: "auth.example.com"
+    alias: "login"
 
   cross_account:
     enabled: true
-    alias: "cross_account"
     region: "us-east-1"
     sts_role_arn: "arn:aws:iam::111122223333:role/TerragruntDnsValidationRole"
 

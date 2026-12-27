@@ -37,3 +37,8 @@ output "cognito_custom_domain" {
     version                 = aws_cognito_user_pool_domain.this[0].version
   }
 }
+
+output "waf_web_acl_arn" {
+  description = "ARN of the WAFv2 web ACL associated with the Cognito user pool, or null when WAF is not configured."
+  value       = try(aws_wafv2_web_acl_association.this[0].web_acl_arn, null)
+}
