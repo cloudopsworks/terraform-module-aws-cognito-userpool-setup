@@ -47,6 +47,8 @@ introduction: |-
      SES-backed email configuration, and Cognito custom user attributes.
   6. **OAuth resource servers** for API authorization scopes that should be attached to
      the same user pool.
+  7. **WAF protection** by associating an existing regional WAFv2 web ACL, selected by
+     name or by id (ARN format).
 
   ### Naming behavior
 
@@ -76,6 +78,19 @@ introduction: |-
   Cognito custom domains require certificates in the AWS region expected by Cognito for
   the selected endpoint type. Plan certificate ownership and cross-account provider
   aliases before applying production domains.
+
+  ### WAF behavior
+
+  The module associates an existing web ACL; it does not create one. Set exactly one key:
+
+  | WAF input | Behavior |
+  |-----------|----------|
+  | `waf` omitted | No web ACL is associated |
+  | `waf.name` set | Looks up the `REGIONAL` web ACL with that name in the user pool region |
+  | `waf.id` set | Uses the supplied web ACL ARN directly, without a lookup |
+
+  `waf.id` must be the web ACL ARN. A bare UUID is rejected because AWS cannot resolve a
+  web ACL from its UUID alone. `CLOUDFRONT` scoped web ACLs cannot protect a user pool.
 
   ### Safety notes
 
@@ -198,6 +213,11 @@ usage: |-
   #      - name: "read"               # (Required per scope) Scope name used in access tokens.
   #        description: "Read access" # (Required per scope) Human-readable scope description.
 
+  # WAF protection.
+  #waf:                               # (Optional) Existing WAFv2 web ACL to associate with the user pool. Set exactly one of name or id. Default: null (no association)
+  #  name: "my-web-acl"               # (Optional) Web ACL name, looked up with REGIONAL scope in the user pool region. Default: ""
+  #  id: "arn:aws:wafv2:us-east-1:123456789012:regional/webacl/my-web-acl/11111111-2222-3333-4444-555555555555" # (Optional) Web ACL identifier in ARN format, bare UUIDs are not accepted. Default: ""
+
   # ACM helper alert metadata forwarded to terraform-module-aws-acm-certificate.
   alerts:
     enabled: false                    # (Optional) Enable ACM certificate alerting metadata. Default: false
@@ -317,6 +337,7 @@ usage: |-
     email_configuration = try(local.local_vars.email_configuration, null)
     device_configuration = try(local.local_vars.device_configuration, null)
     resource_servers    = try(local.local_vars.resource_servers, [])
+    waf                 = try(local.local_vars.waf, null)
     alerts              = try(local.local_vars.alerts, {})
 
     cross_account_acm = local.cross_account
@@ -381,6 +402,14 @@ usage: |-
   | `verification_message_template` | `object` | no | User verification messages and link/code mode. Default: `null`. |
   | `email_configuration` | `object` | no | Cognito default email or SES-backed email settings. Default: `null`. |
   | `resource_servers` | `list(object)` | no | OAuth resource servers and scopes. Default: `[]`. |
+
+  ### WAF inputs
+
+  | Variable | Type | Required | Description |
+  |----------|------|----------|-------------|
+  | `waf` | `object` | no | Existing WAFv2 web ACL association. Set exactly one of the keys below. Default: `null`. |
+  | `waf.name` | `string` | no | Name of a `REGIONAL` web ACL in the user pool region. Default: `""`. |
+  | `waf.id` | `string` | no | ARN of a `REGIONAL` web ACL. Default: `""`. |
 
 examples: |-
   ## Minimal user pool with a custom domain
@@ -471,6 +500,20 @@ examples: |-
       }
     ]
   }
+  ```
+
+  ## User pool protected by an existing WAF web ACL
+
+  ```yaml
+  # inputs.yaml, select the web ACL by name
+  waf:
+    name: "my-web-acl"
+  ```
+
+  ```yaml
+  # inputs.yaml, or select it by id (ARN format)
+  waf:
+    id: "arn:aws:wafv2:us-east-1:123456789012:regional/webacl/my-web-acl/11111111-2222-3333-4444-555555555555"
   ```
 
   ## Cross-account certificate validation with external ACM dependency

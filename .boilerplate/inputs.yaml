@@ -80,6 +80,11 @@ resource_servers: []                # (Optional) Cognito resource servers. Defau
 #      - name: "read"
 #        description: "Read access"
 
+# WAF protection.
+#waf:                               # (Optional) Existing WAFv2 web ACL to associate with the user pool. Set exactly one of name or id. Default: null (no association)
+#  name: "my-web-acl"               # (Optional) Web ACL name, looked up with REGIONAL scope in the user pool region. Default: ""
+#  id: "arn:aws:wafv2:us-east-1:123456789012:regional/webacl/my-web-acl/11111111-2222-3333-4444-555555555555" # (Optional) Web ACL identifier in ARN format, bare UUIDs are not accepted. Default: ""
+
 # ACM helper alert metadata forwarded to terraform-module-aws-acm-certificate.
 alerts:
   enabled: false
